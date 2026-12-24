@@ -1,5 +1,5 @@
 /* КОНФИГ */
-const preloaderWaitindTime = 1200;
+const preloaderWaitingTime = 1200;
 const cardsOnPage = 5;
 const BASE_URL = 'https://v-content.practicum-team.ru';
 const endpoint = `${BASE_URL}/api/videos?pagination[pageSize]=${cardsOnPage}&`;
@@ -21,17 +21,22 @@ const moreButtonTmp = document.querySelector('.more-button-template');
 
 // Нужен для работы с переключателями
 let cardsOnPageState = [];
+let searchId = 0;
+let videoId = 0;
 
-// Первая загрузка ✅
+// Первая загрузка
 
 showPreloader(preloaderTmp, videoContainer);
 showPreloader(preloaderTmp, cardsContainer);
 mainMechanics(endpoint);
 
-// осуществляется поиск ✅
+// осуществляется поиск
 form.onsubmit = (e) => {
   e.preventDefault();
 
+  videoId++;
+  videoElement.pause();
+  cardsContainer.scrollTop = 0;
   cardsList.textContent = '';
   const buttonInDOM = cardsContainer.querySelector('.more-button');
   if (buttonInDOM) {
@@ -58,8 +63,10 @@ form.onsubmit = (e) => {
 /* ФУНКЦИЯ, КОТОРАЯ ВСЕ ГЕНЕРИТ */
 
 async function mainMechanics(endpoint) {
+  const id = ++searchId;
   try {
     const data = await (await fetch(endpoint)).json();
+    if (id !== searchId) return;
     cardsOnPageState = data.results;
 
     if (!data?.results?.[0]) {
@@ -82,11 +89,6 @@ async function mainMechanics(endpoint) {
     document
       .querySelectorAll('.content__card-link')[0]
       .classList.add('content__card-link_current');
-    await waitForReadyVideo(videoElement);
-    await delay(preloaderWaitindTime);
-    removePreloader(videoContainer, '.preloader');
-    removePreloader(cardsContainer, '.preloader');
-
     // Добавляем класс для стилизации скроллбара
     cardsContainer.classList.add('custom-scrollbar');
 
@@ -107,13 +109,24 @@ async function mainMechanics(endpoint) {
       baseUrl: BASE_URL,
       cardTmp: cardTmp,
     });
+    removePreloader(cardsContainer, '.preloader');
+    const currentVideo = ++videoId;
+    try {
+      await waitForReadyVideo(videoElement);
+      await delay(preloaderWaitingTime);
+    } catch (error) {
+      if (currentVideo === videoId) {
+        showError(videoContainer, videoNotFoundTmp, 'Не удалось загрузить видео :(');
+      }
+    }
+    if (currentVideo === videoId) removePreloader(videoContainer, '.preloader');
   } catch (err) {
+    if (id !== searchId) return;
     if (err.message === 'not-found') {
       showError(videoContainer, videoNotFoundTmp, 'Нет подходящих видео =(');
     } else {
       showError(videoContainer, videoNotFoundTmp, 'Ошибка получения данных :(');
     }
-    console.log(err);
     removePreloader(videoContainer, '.preloader');
     removePreloader(cardsContainer, '.preloader');
   }
@@ -121,7 +134,7 @@ async function mainMechanics(endpoint) {
 
 /* УТИЛИТЫ */
 
-// Простой промис, чтобы легче ставить паузу ✅
+// Простой промис, чтобы легче ставить паузу
 
 async function delay(ms) {
   return await new Promise((resolve) => {
@@ -129,32 +142,50 @@ async function delay(ms) {
   });
 }
 
-// Промис, который резолвится, если видео целиком готово к проинрыванию без пауз
+// Промис, который резолвится, если видео целиком готово к проигрыванию без пауз
 
 async function waitForReadyVideo(video) {
-  return await new Promise((resolve) => {
-    video.oncanplaythrough = resolve;
+  return await new Promise((resolve, reject) => {
+    if (video.readyState >= 3) {
+      resolve();
+      return;
+    }
+
+    const cleanup = () => {
+      video.removeEventListener('canplay', onReady);
+      video.removeEventListener('error', onError);
+    };
+    const onReady = () => {
+      cleanup();
+      resolve();
+    };
+    const onError = () => {
+      cleanup();
+      reject(new Error('video-load-error'));
+    };
+
+    video.addEventListener('canplay', onReady, { once: true });
+    video.addEventListener('error', onError, { once: true });
   });
 }
 
-// Устанавливает прелоадер на время загрузки данных ✅
+// Устанавливает прелоадер на время загрузки данных
 function showPreloader(tmp, parent) {
+  if (parent.querySelector('.preloader')) return;
   const node = tmp.content.cloneNode(true);
   parent.append(node);
-  console.log('показал прелоадер');
 }
 
-// Убирает прелоадер из DOM ✅
+// Убирает прелоадер из DOM
 function removePreloader(parent, preloaderSelector) {
   const preloader = parent.querySelector(preloaderSelector);
   if (preloader) {
     preloader.remove();
   }
 
-  console.log('убрал прелоадер');
 }
 
-// Добавляет карточки в контейнер, собирая их из данных API ✅
+// Добавляет карточки в контейнер, собирая их из данных API
 function appendCards({ baseUrl, dataArray, cardTmp, container }) {
   dataArray.forEach((el) => {
     const node = cardTmp.content.cloneNode(true);
@@ -170,17 +201,15 @@ function appendCards({ baseUrl, dataArray, cardTmp, container }) {
       .setAttribute('alt', el.description);
     container.append(node);
   });
-  console.log('Сгенерировал карточки');
 }
 
-// Устанавливет внужное видео в контейнер ✅
+// Устанавливет внужное видео в контейнер
 function setVideo({ baseUrl, video, videoUrl, posterUrl }) {
   video.setAttribute('src', `${baseUrl}${videoUrl}`);
   video.setAttribute('poster', `${baseUrl}${posterUrl}`);
-  console.log('Подставил видео в основной блок');
 }
 
-// получает данные из формы и сериализует как надо ✅
+// получает данные из формы и сериализует как надо
 
 function serializeFormData(form) {
   const city = form.querySelector('input[name="city"]');
@@ -189,28 +218,26 @@ function serializeFormData(form) {
     item.checked && acc.push(item.value);
     return acc;
   }, []);
-  console.log('Собрал данные формы в объект');
   return {
-    city: city.value,
+    city: city.value.trim(),
     timeArray: checkedValuesArray,
   };
 }
 
-// Генерирует строку с фильтрами запросов в API в зависимости от данных из формы ✅
+// Генерирует строку с фильтрами запросов в API в зависимости от данных из формы
 function generateFilterRequest(endpoint, city, timeArray) {
   if (city) {
-    endpoint += `filters[city][$containsi]=${city}&`;
+    endpoint += `filters[city][$containsi]=${encodeURIComponent(city)}&`;
   }
   if (timeArray) {
     timeArray.forEach((timeslot) => {
       endpoint += `filters[time_of_day][$eqi]=${timeslot}&`;
     });
   }
-  console.log('Сгенерировал строку адреса запроса в API из данных формы');
   return endpoint;
 }
 
-// переключает текущее видео ✅
+// переключает текущее видео
 function chooseCurrentVideo({
   baseUrl,
   videoData,
@@ -223,35 +250,41 @@ function chooseCurrentVideo({
     cardsList.forEach((item) => {
       item.onclick = async (e) => {
         e.preventDefault();
+        const currentVideo = ++videoId;
         cardsList.forEach((item) => {
           item.classList.remove(currentLinkClassName);
         });
         item.classList.add(currentLinkClassName);
+        videoContainer.querySelectorAll('.error').forEach((error) => error.remove());
         showPreloader(preloaderTmp, videoContainer);
-        const vidoObj = videoData.find(
+        const videoObj = videoData.find(
           (video) => String(video.id) === String(item.id)
         );
         setVideo({
           baseUrl,
           video: mainVideo,
-          videoUrl: vidoObj.video.url,
-          posterUrl: vidoObj.poster.url,
+          videoUrl: videoObj.video.url,
+          posterUrl: videoObj.poster.url,
         });
-        await waitForReadyVideo(mainVideo);
-        await delay(preloaderWaitindTime);
-        removePreloader(videoContainer, '.preloader');
-        console.log('Переключил видео');
+        try {
+          await waitForReadyVideo(mainVideo);
+          await delay(preloaderWaitingTime);
+        } catch (err) {
+          if (currentVideo !== videoId) return;
+          showError(videoContainer, videoNotFoundTmp, 'Не удалось загрузить видео :(');
+        } finally {
+          if (currentVideo === videoId) removePreloader(videoContainer, '.preloader');
+        }
       };
     });
   }
 }
 
-// вывожу интерфейс, когда видео не найдено ✅
+// вывожу интерфейс, когда видео не найдено
 function showError(container, errorTemplate, errorMessage) {
   const node = errorTemplate.content.cloneNode(true);
   node.querySelector('.error__title').textContent = errorMessage;
   container.append(node);
-  console.log('показал, ошибку');
 }
 
 // вывожу больше видео, если в пагинации больше страниц, чем показано
@@ -272,11 +305,13 @@ function showMoreCards({
   // Выберем добавленный элемент по селектору и добавим слушатель клика
   const buttonInDOM = cardsContainer.querySelector(buttonSelector);
   buttonInDOM.addEventListener('click', async () => {
+    buttonInDOM.disabled = true;
     // по клику запросим данные для следующей страницы
     let currentPage = dataArray.pagination.page;
     let urlToFetch = `${initialEndpoint}pagination[page]=${(currentPage += 1)}&`;
     try {
       let data = await (await fetch(urlToFetch)).json();
+      if (!buttonInDOM.isConnected) return;
       buttonInDOM.remove();
       cardsOnPageState = cardsOnPageState.concat(data.results);
       appendCards({
@@ -302,7 +337,8 @@ function showMoreCards({
         cardTmp,
       });
     } catch (err) {
-      return err;
+      buttonInDOM.disabled = false;
+      buttonInDOM.textContent = 'Повторить загрузку';
     }
   });
 }
